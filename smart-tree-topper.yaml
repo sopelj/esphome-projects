@@ -1,0 +1,42 @@
+substitutions:
+  name: "smart-tree-topper"
+  friendly_name: "Smart Tree Topper"
+
+esphome:
+  name: "${name}"
+  friendly_name: "${friendly_name}"
+  name_add_mac_suffix: false
+  project:
+    name: sopelj.smart_tree_topper
+    version: "1.0"
+
+logger:
+
+api:
+
+ota:
+  platform: esphome
+
+dashboard_import:
+  package_import_url: github://sopelj/esphome-projects/smart-tree-topper.yaml@main
+  import_full_config: true
+
+wifi:
+  ap:
+    password: "christmas"
+
+captive_portal:
+
+improv_ble:
+  authorizer: none
+
+light:
+  # LED String
+  - platform: esp32_rmt_led_strip
+    id: star_leds
+    name: Star LEDs
+    channel_colors: GRB
+    pin: GPIO0
+    num_leds: 14
+    # rmt_symbols: 92
+    chipset: WS2812
