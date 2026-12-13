@@ -1,6 +1,8 @@
 substitutions:
   name: "smart-tree-topper"
   friendly_name: "Smart Tree Topper"
+  light_name: Star
+  light_icon: mdi:star
 
 esphome:
   name: "${name}"
@@ -9,6 +11,11 @@ esphome:
   project:
     name: sopelj.smart_tree_topper
     version: "1.0"
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
 
 logger:
 
@@ -31,12 +38,140 @@ improv_ble:
   authorizer: none
 
 light:
-  # LED String
+  # LEDs in topper
   - platform: esp32_rmt_led_strip
     id: star_leds
-    name: Star LEDs
+    name: $light_name
+    icon: $light_icon
     channel_colors: GRB
     pin: GPIO0
     num_leds: 14
-    # rmt_symbols: 92
+    restore_mode: RESTORE_DEFAULT_ON
     chipset: WS2812
+    effects:
+      - addressable_lambda:
+          name: "Blue to White"
+          update_interval: 30ms
+          lambda: |-
+            static float position = 0.0f;
+            static float color_mix = 0.0f;
+            static bool toward_white = true;
+
+            // Move the wave from center to tips, then restart.
+            position += 0.035f;
+            if (position > 2.0f) {
+              position = 0.0f;
+            }
+
+            // Smoothly crossfade blue <-> white; never blend to black.
+            color_mix += toward_white ? 0.01f : -0.01f;
+            if (color_mix >= 1.0f) {
+              color_mix = 1.0f;
+              toward_white = false;
+            } else if (color_mix <= 0.0f) {
+              color_mix = 0.0f;
+              toward_white = true;
+            }
+
+            // Blue is (0, 80, 255); white is (255, 255, 255).
+            const int red   = (int)(255.0f * color_mix);
+            const int green = (int)(80.0f + 175.0f * color_mix);
+            const int blue  = 255;
+
+            // Light a layer once the wave reaches it.
+            if (position >= 0.0f) {
+              it[0] = Color(red, green, blue);
+            }
+
+            for (int i = 1; i <= 8; i++) {
+              if (position >= 1.0f) {
+                it[i] = Color(red, green, blue);
+              }
+            }
+
+            for (int i = 9; i <= 13; i++) {
+              if (position >= 2.0f) {
+                it[i] = Color(red, green, blue);
+              }
+            }
+
+      - addressable_lambda:
+          name: "Rainbow Chase"
+          update_interval: 50ms
+          lambda: |-
+            static int head = 0;
+            static int hue_offset = 0;
+
+            const int count = it.size();
+            const int tail_length = 5;
+
+            it.all() = Color::BLACK;
+
+            for (int i = 0; i < count; i++) {
+              // Circular distance behind the moving head.
+              int behind = (head - i + count) % count;
+
+              if (behind <= tail_length) {
+                int brightness = 255 * (tail_length + 1 - behind)
+                                     / (tail_length + 1);
+
+                // Rainbow wheel: hue runs from 0 to 255.
+                int hue = (i * 256 / count + hue_offset) % 256;
+                int region = hue / 43;
+                int remainder = (hue - region * 43) * 6;
+
+                int r, g, b;
+                switch (region) {
+                  case 0: r = 255;             g = remainder;       b = 0;                 break;
+                  case 1: r = 255 - remainder; g = 255;             b = 0;                 break;
+                  case 2: r = 0;               g = 255;             b = remainder;         break;
+                  case 3: r = 0;               g = 255 - remainder; b = 255;               break;
+                  case 4: r = remainder;       g = 0;               b = 255;               break;
+                  default:r = 255;             g = 0;               b = 255 - remainder;   break;
+                }
+
+                it[i] = Color(
+                  r * brightness / 255,
+                  g * brightness / 255,
+                  b * brightness / 255
+                );
+              }
+            }
+
+            head = (head + 1) % count;
+            hue_offset = (hue_offset + 3) % 256;
+      - addressable_lambda:
+          name: "Solid Rainbow Outward Fade"
+          update_interval: 40ms
+          lambda: |-
+            static int hue = 0;
+
+            auto rainbow_color = [&](int h) -> Color {
+              h = ((h % 256) + 256) % 256;
+              int region = h / 43;
+              int remainder = (h - region * 43) * 6;
+
+              switch (region) {
+                case 0:  return Color(255, remainder, 0);
+                case 1:  return Color(255 - remainder, 255, 0);
+                case 2:  return Color(0, 255, remainder);
+                case 3:  return Color(0, 255 - remainder, 255);
+                case 4:  return Color(remainder, 0, 255);
+                default: return Color(255, 0, 255 - remainder);
+              }
+            };
+
+            // One uniform color per layer; each layer is phase-shifted.
+            it[0] = rainbow_color(hue);
+
+            Color ring_color = rainbow_color(hue + 85);
+            for (int i = 1; i <= 8; i++) {
+              it[i] = ring_color;
+            }
+
+            Color tips_color = rainbow_color(hue + 170);
+            for (int i = 9; i <= 13; i++) {
+              it[i] = tips_color;
+            }
+
+            hue = (hue + 1) % 256;
